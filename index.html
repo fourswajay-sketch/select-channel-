@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="sw">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>MBC 2 - Pro Player</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/3.0.7/shaka-player.compiled.js"></script>
+<script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
+
+<style>
+body{margin:0;background:#000;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Roboto',sans-serif;}
+#video-container{position:relative;width:100vw;height:100vh;background:#000;}
+#video{width:100%;height:100%;object-fit:contain;background:#000}
+
+/* 🔥 BIG FIXED TOP CONTROLS */
+.top-controls{
+position:absolute;top:10px;left:10px;right:10px;
+display:flex;justify-content:space-between;z-index:50
+}
+.control-group{display:flex;gap:10px}
+
+.big-btn{
+background:rgba(0,0,0,0.6);
+border:2px solid rgba(255,255,255,0.3);
+color:#fff;
+padding:12px 16px;
+border-radius:10px;
+font-size:16px;
+font-weight:700;
+}
+
+/* CENTER PLAY */
+.center-controls{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:40}
+.big-play-btn{background:#ff6b35;border:none;border-radius:50%;width:90px;height:90px;color:#fff;font-size:36px}
+
+/* MENUS */
+.settings-menu{position:absolute;top:60px;background:rgba(20,20,20,0.95);color:white;border-radius:10px;min-width:160px;max-height:240px;overflow-y:auto;display:none;flex-direction:column;z-index:60}
+.settings-item{padding:10px 14px;font-size:15px}
+.settings-item:hover{background:rgba(255,107,53,0.3)}
+
+/* LOADER */
+#loader{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);z-index:70;color:#fff}
+.spinner{width:50px;height:50px;border:5px solid rgba(255,255,255,0.2);border-top:5px solid #ff6b35;border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{100%{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+
+<div id="video-container">
+<video id="video" playsinline></video>
+
+<div id="loader"><div class="spinner"></div></div>
+
+<div class="top-controls">
+  <div class="control-group">
+    <button class="big-btn" id="languageBtn">🌍 Lang</button>
+    <button class="big-btn" id="qualityBtn">🎞 Quality</button>
+  </div>
+  <div class="control-group">
+    <button class="big-btn" id="pipBtn">🗔 PiP</button>
+    <button class="big-btn" id="castBtn">📺 Cast</button>
+    <button class="big-btn" id="fsBtn">⛶ Full</button>
+  </div>
+</div>
+
+<div class="center-controls">
+<button class="big-play-btn" id="bigPlayBtn">▶</button>
+</div>
+
+<div class="settings-menu" id="languageMenu"></div>
+<div class="settings-menu" id="qualityMenu" style="right:10px"></div>
+
+</div>
+
+<script>
+const video=document.getElementById('video');
+const loader=document.getElementById('loader');
+let player,retry=0;
+
+// 🔄 PLAYER
+async function initPlayer(){
+player=new shaka.Player(video);
+player.configure({
+ streaming:{bufferingGoal:80,rebufferingGoal:20,bufferBehind:40},
+ abr:{enabled:true},
+ drm:{clearKeys:{"e3ce77324a3d4fa2a913b26cc1976052":"17774f82a3b9e33ea7a149596acbb20f"}}
+});
+player.addEventListener('buffering',e=>loader.style.display=e.buffering?'flex':'none');
+loadStream();
+}
+
+async function loadStream(){
+try{
+await player.load("https://shd-gcp-live.edgenextcdn.net/live/bitmovin-mbc-2/51db9d7fa48a27d051f1eecb68069151/index.mpd");
+video.muted=true; video.play();
+setupMenus();
+}catch(e){ if(retry<3){retry++;setTimeout(loadStream,2000);} }
+}
+
+// ▶ PLAY
+document.getElementById('bigPlayBtn').onclick=()=>{
+video.muted=false; video.play(); event.target.style.display='none';
+};
+
+// 🔲 FULLSCREEN
+document.getElementById('fsBtn').onclick=async()=>{
+if(!document.fullscreenElement){
+await document.documentElement.requestFullscreen();
+screen.orientation?.lock('landscape').catch(()=>{});
+}else document.exitFullscreen();
+};
+
+// 🗔 PIP
+document.getElementById('pipBtn').onclick=()=>{
+if(document.pictureInPictureElement) document.exitPictureInPicture();
+else video.requestPictureInPicture();
+};
+
+// 📺 CHROMECAST
+window.__onGCastApiAvailable=(loaded)=>{
+if(loaded){
+const context=cast.framework.CastContext.getInstance();
+context.setOptions({receiverApplicationId:chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID});
+document.getElementById('castBtn').onclick=()=>context.requestSession();
+}
+};
+
+// 🌍 LANGUAGE
+function setupMenus(){
+const langBtn=document.getElementById('languageBtn');
+const qBtn=document.getElementById('qualityBtn');
+const langMenu=document.getElementById('languageMenu');
+const qMenu=document.getElementById('qualityMenu');
+
+langBtn.onclick=e=>{
+e.stopPropagation();
+const tracks=player.getAudioLanguagesAndRoles();
+langMenu.innerHTML='';
+tracks.forEach(t=>{
+const item=document.createElement('div');
+item.className='settings-item';
+item.textContent=t.language.toUpperCase();
+item.onclick=()=>player.selectAudioLanguage(t.language);
+langMenu.appendChild(item);
+});
+langMenu.style.display='flex';
+};
+
+qBtn.onclick=e=>{
+e.stopPropagation();
+const tracks=player.getVariantTracks();
+const heights=[...new Set(tracks.map(t=>t.height).filter(Boolean))].sort((a,b)=>b-a);
+qMenu.innerHTML='';
+heights.forEach(h=>{
+const item=document.createElement('div');
+item.className='settings-item';
+item.textContent=h+'p';
+item.onclick=()=>{
+player.configure({abr:{enabled:false}});
+const track=tracks.find(t=>t.height===h);
+if(track) player.selectVariantTrack(track,true);
+};
+qMenu.appendChild(item);
+});
+qMenu.style.display='flex';
+};
+
+document.addEventListener('click',()=>{langMenu.style.display='none';qMenu.style.display='none';});
+}
+
+if(shaka.Player.isBrowserSupported()) initPlayer();
+</script>
+</body>
+</html>
